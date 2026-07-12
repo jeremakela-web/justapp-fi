@@ -308,6 +308,24 @@
     .geocode-hint{font-size:0.71rem;color:var(--sub);margin-top:3px;line-height:1.4}
     .rw-section-label{font-size:0.68rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:var(--sub);margin-bottom:8px}
     .rw-osm-attr{font-size:0.62rem;color:var(--sub);margin-top:5px}
+    /* ── Partner dashboard ── */
+    .pt-strip{background:var(--g1);color:#fff;border-radius:12px;padding:14px 16px;margin-bottom:16px}
+    .pt-strip-name{font-family:"Syne",sans-serif;font-weight:800;font-size:1rem;margin-bottom:2px}
+    .pt-strip-sub{font-size:0.73rem;opacity:0.8}
+    .pt-section{font-size:0.68rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--sub);margin:18px 0 8px}
+    .pt-card{background:#fff;border:1.5px solid rgba(45,102,69,0.1);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+    .pt-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:6px}
+    .pt-svc{font-family:"Syne",sans-serif;font-weight:700;font-size:0.9rem;color:var(--ink)}
+    .pt-addr{font-size:0.75rem;color:var(--sub);margin-bottom:3px}
+    .pt-window{font-size:0.75rem;color:var(--sub);margin-bottom:8px}
+    .btn-approve{padding:7px 18px;background:var(--g1);color:#fff;border:none;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;transition:background 0.15s}
+    .btn-approve:hover{background:var(--g2)}
+    .btn-approve:disabled{opacity:0.55;cursor:default}
+    .stripe-banner{border:1.5px solid rgba(45,102,69,0.2);border-radius:10px;padding:14px 16px;margin-bottom:14px;background:var(--g6)}
+    .stripe-banner h3{font-family:"Syne",sans-serif;font-weight:700;font-size:0.88rem;color:var(--ink);margin-bottom:4px}
+    .stripe-banner p{font-size:0.76rem;color:var(--sub);margin-bottom:10px}
+    .btn-stripe{display:inline-block;padding:9px 20px;background:#635bff;color:#fff;border:none;border-radius:8px;font-size:0.82rem;font-weight:700;cursor:pointer;font-family:inherit}
+    .btn-stripe:disabled{opacity:0.6;cursor:default}
     /* ── Checkout modal ── */
     #checkout-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:300;display:none;align-items:center;justify-content:center;padding:16px}
     #checkout-modal-bg.open{display:flex}
@@ -478,6 +496,13 @@
     <p class="sec-sub">Hallinnoi tietojasi</p>
     <div id="profile-out"><div class="spin-wrap"><div class="spin"></div></div></div>
   </div>
+
+  <!-- PARTNER TAB (shown only when logged-in user matches a partner record) -->
+  <div class="tab-pane" id="pane-partner">
+    <div class="sec-title">Tekijän näkymä</div>
+    <p class="sec-sub">Hyväksy ja hallinnoi varauksia</p>
+    <div id="partner-out"><div class="spin-wrap"><div class="spin"></div></div></div>
+  </div>
 </main>
 
 <nav class="bottom-nav" id="app-nav" style="display:none">
@@ -489,6 +514,9 @@
   </button>
   <button class="bnav-btn" id="nav-profile" onclick="showTab('profile')">
     <span class="bnav-ic">👤</span>Profiili
+  </button>
+  <button class="bnav-btn" id="nav-partner" onclick="showTab('partner')" style="display:none">
+    <span class="bnav-ic">🛠️</span>Tekijänä
   </button>
 </nav>
 
@@ -619,10 +647,13 @@
     document.getElementById('app-nav').style.display   = 'none';
   }
 
-  function showAppView(s) {
+  let ptLoaded = false;
+
+  async function showAppView(s) {
     session = s;
     bkLoaded = false;
     pfLoaded = false;
+    ptLoaded = false;
     document.getElementById('auth-view').style.display = 'none';
     document.getElementById('app-hdr').style.display   = 'flex';
     document.getElementById('app-main').style.display  = 'block';
@@ -631,11 +662,24 @@
     const first = name.split(' ')[0] || 'siellä';
     document.getElementById('uname').textContent = name;
     document.getElementById('welcome-msg').innerHTML = `Hei, <strong>${first}</strong>! 👋`;
-    // reset datetime-local min
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     document.getElementById('modal-dt').min = now.toISOString().slice(0,16);
     showTab('services');
+    // Check partner status in background — show tab if user is a partner
+    checkPartnerStatus();
+  }
+
+  async function checkPartnerStatus() {
+    try {
+      const res = await fetch('/.netlify/functions/get-partner-bookings', {
+        headers: { Authorization: 'Bearer ' + session.access_token },
+      });
+      if (res.status === 404) return; // not a partner
+      if (!res.ok) return;
+      const navBtn = document.getElementById('nav-partner');
+      if (navBtn) navBtn.style.display = 'flex';
+    } catch { /* ignore */ }
   }
 
   /* ── AUTH LISTENER ── */
@@ -718,12 +762,15 @@
   /* ── APP: Tab navigation ── */
   function showTab(name) {
     document.getElementById('pane-providers').classList.remove('on');
-    ['services', 'bookings', 'profile'].forEach(t => {
-      document.getElementById('pane-' + t).classList.toggle('on', t === name);
-      document.getElementById('nav-'  + t).classList.toggle('on', t === name);
+    ['services', 'bookings', 'profile', 'partner'].forEach(t => {
+      const pane = document.getElementById('pane-' + t);
+      const nav  = document.getElementById('nav-'  + t);
+      if (pane) pane.classList.toggle('on', t === name);
+      if (nav && nav.style.display !== 'none') nav.classList.toggle('on', t === name);
     });
     if (name === 'bookings' && !bkLoaded) loadBookings();
     if (name === 'profile'  && !pfLoaded) loadProfile();
+    if (name === 'partner'  && !ptLoaded) loadPartnerDashboard();
   }
 
   /* ── APP: Provider selection ── */
@@ -1179,6 +1226,106 @@
       document.getElementById('uname').textContent = name.trim() || session.user?.email || '';
       pfLoaded = false;
     } catch(e) { alert('Virhe tallennuksessa: ' + e.message); }
+  }
+
+  /* ── APP: Partner tab ── */
+  async function loadPartnerDashboard() {
+    const el = document.getElementById('partner-out');
+    el.innerHTML = '<div class="spin-wrap"><div class="spin"></div></div>';
+    try {
+      const res = await fetch('/.netlify/functions/get-partner-bookings', {
+        headers: { Authorization: 'Bearer ' + session.access_token },
+      });
+      const json = await res.json();
+      if (!res.ok) { el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">${json.error || 'Virhe'}</div></div>`; return; }
+      ptLoaded = true;
+      const { partner, bookings } = json;
+      const providerName = partner.company_name || partner.contact_name || '—';
+
+      const stripeHtml = partner.stripe_account_id
+        ? `<div class="stripe-banner"><h3>✅ Stripe Connect kytketty</h3><p>Tili: <code>${partner.stripe_account_id}</code></p></div>`
+        : `<div class="stripe-banner">
+            <h3>Liity Stripe Connect -maksujärjestelmään</h3>
+            <p>Yhdistä pankkitilisi vastaanottaaksesi maksuja asiakkailta suoraan.</p>
+            <button class="btn-stripe" id="btn-stripe-onboard" onclick="startStripeOnboarding()">Yhdistä pankkitili →</button>
+           </div>`;
+
+      const pending   = bookings.filter(b => b.status === 'pending');
+      const confirmed = bookings.filter(b => b.status === 'confirmed');
+      const others    = bookings.filter(b => b.status !== 'pending' && b.status !== 'confirmed');
+
+      const cardHtml = (b, showApprove) => `
+        <div class="pt-card" id="pt-${b.id}">
+          <div class="pt-card-head">
+            <span class="pt-svc">${b.service_type}</span>
+            <span class="bk-badge ${STATUS_CLS[b.status] || 's-pending'}">${STATUS_LABEL[b.status] || b.status}</span>
+          </div>
+          ${b.service_address ? `<div class="pt-addr">📍 ${b.service_address}</div>` : ''}
+          ${b.requested_window_start ? `<div class="pt-window">🕐 ${fmtDt(b.requested_window_start)} – ${fmtDt(b.requested_window_end)}</div>` : (b.scheduled_at ? `<div class="pt-window">📅 ${fmtDt(b.scheduled_at)}</div>` : '')}
+          ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
+          ${showApprove ? `<button class="btn-approve" style="margin-top:8px" onclick="approveBooking('${b.id}', this)">Hyväksy varaus ✓</button>` : ''}
+        </div>`;
+
+      el.innerHTML =
+        `<div class="pt-strip"><div class="pt-strip-name">${providerName}</div><div class="pt-strip-sub">Tekijäpaneeli</div></div>` +
+        stripeHtml +
+        (pending.length ? `<div class="pt-section">Odottavat hyväksyntää (${pending.length})</div>` + pending.map(b => cardHtml(b, true)).join('') : '<div class="pt-section">Ei uusia varauksia</div>') +
+        (confirmed.length ? `<div class="pt-section">Vahvistetut (${confirmed.length})</div>` + confirmed.map(b => cardHtml(b, false)).join('') : '') +
+        (others.length ? `<div class="pt-section">Aiemmat</div>` + others.map(b => cardHtml(b, false)).join('') : '');
+    } catch(e) {
+      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${e.message}</p></div>`;
+    }
+  }
+
+  async function approveBooking(id, btn) {
+    btn.disabled = true; btn.textContent = 'Hyväksytään…';
+    try {
+      const res = await fetch('/.netlify/functions/approve-booking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ booking_id: id }),
+      });
+      const json = await res.json();
+      if (!json.ok) { btn.disabled = false; btn.textContent = 'Hyväksy varaus ✓'; alert('Virhe: ' + json.error); return; }
+      const card = document.getElementById('pt-' + id);
+      card.querySelector('.bk-badge').className = 'bk-badge s-confirmed';
+      card.querySelector('.bk-badge').textContent = 'Vahvistettu';
+      btn.remove();
+      // Customer's booking list will show "Maksa verkossa" on next load
+      bkLoaded = false;
+    } catch(e) {
+      btn.disabled = false; btn.textContent = 'Hyväksy varaus ✓';
+      alert('Verkkovirhe: ' + e.message);
+    }
+  }
+
+  async function startStripeOnboarding() {
+    const btn = document.getElementById('btn-stripe-onboard');
+    btn.disabled = true; btn.textContent = 'Luodaan tiliä…';
+    try {
+      // 1. Create Connect account
+      const acRes = await fetch('/.netlify/functions/create-connect-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({}),
+      });
+      const acJson = await acRes.json();
+      if (!acJson.ok) { btn.disabled = false; btn.textContent = 'Yhdistä pankkitili →'; alert('Virhe: ' + acJson.error); return; }
+
+      // 2. Get onboarding link
+      btn.textContent = 'Haetaan linkkiä…';
+      const olRes = await fetch('/.netlify/functions/create-onboarding-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ return_url: window.location.href + '?stripe=success', refresh_url: window.location.href + '?stripe=refresh' }),
+      });
+      const olJson = await olRes.json();
+      if (!olJson.ok) { btn.disabled = false; btn.textContent = 'Yhdistä pankkitili →'; alert('Virhe: ' + olJson.error); return; }
+      window.location.href = olJson.url;
+    } catch(e) {
+      btn.disabled = false; btn.textContent = 'Yhdistä pankkitili →';
+      alert('Verkkovirhe: ' + e.message);
+    }
   }
 
   /* ── Image error fallback ── */

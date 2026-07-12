@@ -46,9 +46,13 @@ exports.handler = async (event) => {
   catch { return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'Invalid JSON' }) }; }
 
   const { partner_id, return_url, refresh_url } = body;
-  if (!partner_id) return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'partner_id required' }) };
 
-  const pRes = await supaFetch(`/rest/v1/partners?id=eq.${partner_id}&select=id,stripe_account_id`);
+  // Resolve partner: by explicit partner_id or by calling user's email
+  const pQuery = partner_id
+    ? `/rest/v1/partners?id=eq.${partner_id}&select=id,stripe_account_id`
+    : `/rest/v1/partners?email=eq.${encodeURIComponent(user.email)}&select=id,stripe_account_id`;
+
+  const pRes = await supaFetch(pQuery);
   const pData = await pRes.json();
   const partner = Array.isArray(pData) ? pData[0] : null;
   if (!partner || !partner.stripe_account_id) {

@@ -46,10 +46,13 @@ exports.handler = async (event) => {
   catch { return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'Invalid JSON' }) }; }
 
   const { partner_id } = body;
-  if (!partner_id) return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'partner_id required' }) };
 
-  // Fetch partner to get email
-  const pRes = await supaFetch(`/rest/v1/partners?id=eq.${partner_id}&select=id,email,company_name,stripe_account_id`);
+  // Resolve partner: by explicit partner_id, or by the calling user's email
+  let pQuery = partner_id
+    ? `/rest/v1/partners?id=eq.${partner_id}&select=id,email,company_name,stripe_account_id`
+    : `/rest/v1/partners?email=eq.${encodeURIComponent(user.email)}&select=id,email,company_name,stripe_account_id`;
+
+  const pRes = await supaFetch(pQuery);
   const pData = await pRes.json();
   const partner = Array.isArray(pData) ? pData[0] : null;
   if (!partner) return { statusCode: 404, headers: CORS, body: JSON.stringify({ ok: false, error: 'Partner not found' }) };
@@ -65,11 +68,11 @@ exports.handler = async (event) => {
     email: partner.email || user.email,
     capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
     business_type: 'individual',
-    metadata: { partner_id: String(partner_id) },
+    metadata: { partner_id: String(partner.id) },
   });
 
   // Store stripe_account_id in partners table
-  const upRes = await supaFetch(`/rest/v1/partners?id=eq.${partner_id}`, {
+  const upRes = await supaFetch(`/rest/v1/partners?id=eq.${partner.id}`, {
     method: 'PATCH',
     body: JSON.stringify({ stripe_account_id: account.id }),
   });
