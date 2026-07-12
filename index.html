@@ -344,22 +344,8 @@
     #btn-pay-cancel{flex:1;padding:12px;background:var(--off);color:var(--sub);border:1.5px solid rgba(45,102,69,0.15);border-radius:50px;font-size:0.88rem;font-weight:600;cursor:pointer;font-family:inherit}
     .co-secure{font-size:0.65rem;color:var(--sub);text-align:center;margin-top:10px}
     .btn-pay-now{display:inline-block;margin-top:10px;padding:9px 18px;background:var(--g1);color:#fff;border:none;border-radius:50px;font-size:0.83rem;font-weight:700;cursor:pointer;font-family:inherit}
-    /* ── Partner signup ── */
-    .partner-join-wrap{text-align:center;margin-top:18px;padding-top:16px;border-top:1px solid rgba(45,102,69,0.1)}
-    .partner-join-link{font-size:0.8rem;color:var(--sub);background:none;border:none;cursor:pointer;font-family:inherit;padding:0;text-decoration:underline;text-underline-offset:2px}
-    .partner-join-link:hover{color:var(--g1)}
-    .ps-back{display:flex;align-items:center;gap:5px;background:none;border:none;cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--sub);font-family:inherit;padding:0;margin-bottom:18px}
-    .ps-back:hover{color:var(--g1)}
-    .ps-heading{font-family:"Syne",sans-serif;font-weight:800;font-size:1.15rem;color:var(--ink);margin-bottom:4px}
-    .ps-sub{font-size:0.78rem;color:var(--sub);margin-bottom:20px;line-height:1.5}
     .form-group select{width:100%;padding:10px 12px;border:1.5px solid rgba(45,102,69,0.15);border-radius:9px;font-size:0.88rem;font-family:inherit;color:var(--ink);background:var(--off);outline:none;transition:border-color 0.15s;appearance:none;cursor:pointer}
     .form-group select:focus{border-color:#2d6a4f;background:#fff}
-    .ps-notice{font-size:0.72rem;color:var(--sub);margin-top:14px;line-height:1.5;padding:10px 12px;background:var(--g6);border-radius:8px}
-    /* ── Partner onboarded confirmation ── */
-    #partner-onboarded-view{display:none}
-    .onboarded-icon{font-size:3rem;text-align:center;margin-bottom:14px}
-    .onboarded-title{font-family:"Syne",sans-serif;font-weight:800;font-size:1.1rem;text-align:center;margin-bottom:8px}
-    .onboarded-sub{font-size:0.82rem;color:var(--sub);text-align:center;margin-bottom:20px;line-height:1.5}
   </style>
 </head>
 <body>
@@ -431,80 +417,6 @@
         <button class="btn btn-ghost" style="margin-top:20px" onclick="showAuthMain()" data-i18n="backBtn">Takaisin kirjautumiseen</button>
       </div>
 
-      <!-- PARTNER SIGNUP FORM -->
-      <div id="partner-signup-form" style="display:none">
-        <button class="ps-back" onclick="showAuthMain()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-          Takaisin kirjautumiseen
-        </button>
-        <div class="ps-heading">Liity tekij&auml;ksi</div>
-        <p class="ps-sub">Luo tekij&auml;tili ja yhdist&auml; pankkitilisi — maksut siirtyyv&auml;t suoraan sinulle.</p>
-        <div class="msg msg-error" id="ps-error"></div>
-        <div class="form-group">
-          <label>Yrityksen nimi *</label>
-          <input type="text" id="ps-company" placeholder="Oy Siivous Ab" autocomplete="organization" />
-        </div>
-        <div class="form-group">
-          <label>Yhteyshenkilö</label>
-          <input type="text" id="ps-contact" placeholder="Matti Meikäläinen" autocomplete="name" />
-        </div>
-        <div class="form-group">
-          <label>Sähköposti *</label>
-          <input type="email" id="ps-email" placeholder="yritys@email.fi" autocomplete="email" />
-        </div>
-        <div class="form-group">
-          <label>Salasana *</label>
-          <input type="password" id="ps-password" placeholder="Vähintään 8 merkkiä" autocomplete="new-password" />
-        </div>
-        <div class="form-group">
-          <label>Puhelinnumero</label>
-          <input type="tel" id="ps-phone" placeholder="+358 40 123 4567" autocomplete="tel" />
-        </div>
-        <div class="form-group">
-          <label>Kaupunki / toiminta-alue *</label>
-          <input type="text" id="ps-city" placeholder="Helsinki" />
-        </div>
-        <div class="form-group">
-          <label>Toimintasäde</label>
-          <select id="ps-radius">
-            <option value="10">10 km</option>
-            <option value="20">20 km</option>
-            <option value="30" selected>30 km</option>
-            <option value="50">50 km</option>
-            <option value="100">100 km</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Palvelukategoria</label>
-          <select id="ps-category">
-            <option value="">Valitse kategoria</option>
-            <option value="Kodinsiivous">Kodinsiivous</option>
-            <option value="Renkaanvaihto">Renkaanvaihto</option>
-            <option value="Autopesu">Autopesu</option>
-            <option value="Muutto">Muutto</option>
-            <option value="Kodinkorjaus">Kodinkorjaus</option>
-            <option value="Puutarhatyöt">Puutarhatyöt</option>
-            <option value="Lumenluonti">Lumenluonti</option>
-            <option value="Ikkunanpesu">Ikkunanpesu</option>
-          </select>
-        </div>
-        <button class="btn btn-green" id="ps-submit" onclick="handlePartnerSignup()">Luo tili ja jatka Stripe-onboardingiin →</button>
-        <p class="ps-notice">Sinut ohjataan Strapen (Stripe) tunnistautumiseen, jossa todennat henkilöllisyytesi ja lisäät pankkitilisi. Tämä vaaditaan maksujen vastaanottamiseen.</p>
-      </div>
-
-      <!-- PARTNER ONBOARDED CONFIRMATION -->
-      <div id="partner-onboarded-view">
-        <div class="onboarded-icon">🎉</div>
-        <div class="onboarded-title">Stripe-tili yhdistetty!</div>
-        <p class="onboarded-sub">Tekijätilisi on nyt aktiivinen. Kirjaudu sisään nähdäksesi varaukset "Tekijänä"-välilehdeltä.</p>
-        <button class="btn btn-green" onclick="showAuthMain()">Kirjaudu sisään</button>
-      </div>
-
-    </div>
-
-    <!-- "Liity tekijäksi" link below auth card -->
-    <div class="partner-join-wrap" id="partner-join-wrap">
-      <button class="partner-join-link" onclick="showPartnerSignup()">Oletko palveluntarjoaja? Liity tekijäksi →</button>
     </div>
   </div>
 </div>
@@ -782,7 +694,7 @@
 
   /* ── AUTH FORM HELPERS ── */
   function _hideAllAuthPanes() {
-    ['auth-main','check-email-view','partner-signup-form','partner-onboarded-view'].forEach(id => {
+    ['auth-main','check-email-view'].forEach(id => {
       document.getElementById(id).style.display = 'none';
     });
   }
@@ -790,8 +702,6 @@
   function showAuthMain() {
     _hideAllAuthPanes();
     document.getElementById('auth-main').style.display = 'block';
-    const wrap = document.getElementById('partner-join-wrap');
-    if (wrap) wrap.style.display = 'block';
   }
 
   function showCheckEmail(email) {
@@ -799,96 +709,6 @@
     document.getElementById('confirm-email-display').textContent = email;
     document.getElementById('check-email-view').style.display    = 'block';
   }
-
-  function showPartnerSignup() {
-    _hideAllAuthPanes();
-    document.getElementById('partner-signup-form').style.display = 'block';
-    const wrap = document.getElementById('partner-join-wrap');
-    if (wrap) wrap.style.display = 'none';
-    document.getElementById('ps-error').style.display = 'none';
-    document.getElementById('ps-error').textContent   = '';
-  }
-
-  function showPartnerOnboarded() {
-    _hideAllAuthPanes();
-    document.getElementById('partner-onboarded-view').style.display = 'block';
-    const wrap = document.getElementById('partner-join-wrap');
-    if (wrap) wrap.style.display = 'none';
-  }
-
-  async function handlePartnerSignup() {
-    const errEl  = document.getElementById('ps-error');
-    const btn    = document.getElementById('ps-submit');
-    errEl.style.display = 'none'; errEl.textContent = '';
-
-    const company  = document.getElementById('ps-company').value.trim();
-    const contact  = document.getElementById('ps-contact').value.trim();
-    const email    = document.getElementById('ps-email').value.trim();
-    const password = document.getElementById('ps-password').value;
-    const phone    = document.getElementById('ps-phone').value.trim();
-    const city     = document.getElementById('ps-city').value.trim();
-    const radius   = document.getElementById('ps-radius').value;
-    const category = document.getElementById('ps-category').value;
-
-    if (!company || !email || !password || !city) {
-      errEl.textContent = 'Täytä kaikki pakolliset kentät (*).';
-      errEl.style.display = 'block'; return;
-    }
-
-    btn.disabled = true; btn.textContent = 'Luodaan tiliä…';
-
-    try {
-      const res = await fetch('/.netlify/functions/signup-partner', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email, password,
-          company_name:      company,
-          contact_name:      contact || company,
-          phone:             phone   || null,
-          city,
-          service_radius_km: radius,
-          service_category:  category || null,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) {
-        errEl.textContent = json.error || 'Virhe tilin luonnissa.';
-        errEl.style.display = 'block';
-        btn.disabled = false; btn.textContent = 'Luo tili ja jatka Stripe-onboardingiin →';
-        return;
-      }
-      if (json.onboarding_url) {
-        btn.textContent = 'Ohjataan Stripeen…';
-        window.location.href = json.onboarding_url;
-      } else {
-        // Stripe setup skipped (non-fatal) — show manual instructions
-        showPartnerOnboarded();
-      }
-    } catch(e) {
-      errEl.textContent = 'Verkkovirhe: ' + e.message;
-      errEl.style.display = 'block';
-      btn.disabled = false; btn.textContent = 'Luo tili ja jatka Stripe-onboardingiin →';
-    }
-  }
-
-  // Handle Stripe return URL params
-  (function checkStripeReturn() {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('partner') === 'onboarded') {
-      history.replaceState({}, '', window.location.pathname);
-      // Show auth view with the onboarded confirmation pane
-      const authView = document.getElementById('auth-view');
-      if (authView) {
-        authView.style.display = 'block';
-        showPartnerOnboarded();
-      }
-    }
-    if (params.get('partner') === 'refresh') {
-      history.replaceState({}, '', window.location.pathname);
-      // Stripe link expired — partner needs to re-initiate onboarding from the partner tab
-    }
-  })();
 
   function switchTab(tab) {
     const isLogin = tab === 'login';
