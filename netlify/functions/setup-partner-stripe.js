@@ -21,56 +21,79 @@ const CORS = {
   'Content-Type': 'application/json',
 };
 
-// Called by getjust.fi after creating a partner row, to set up Stripe Connect and return an onboarding URL.
-// Body: { email, return_url?, refresh_url? }
-// Returns: { ok: true, onboarding_url } or { ok: true, already_connected: true } if Stripe already set up.
+// Called by getjust.fi after partner registration to set up Stripe Connect.
+// Body: { partnerId, email } — looks up by partnerId if provided, otherwise by email.
+// Returns: { url } on success (getjust.fi does `window.location.href = d.url`).
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: CORS, body: '' };
-  if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS, body: JSON.stringify({ ok: false, error: 'Method not allowed' }) };
+  if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
   let body;
   try { body = JSON.parse(event.body || '{}'); }
-  catch { return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'Invalid JSON' }) }; }
+  catch { return { statusCode: 400, headers: CORS, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
 
-  const { email, return_url, refresh_url } = body;
-  if (!email) return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'email required' }) };
+  const { partnerId, email } = body;
+  if (!partnerId && !email) {
+    return { statusCode: 400, headers: CORS, body: JSON.stringify({ error: 'partnerId or email required' }) };
+  }
 
-  // Look up partner row
-  const pRes = await supaFetch(`/rest/v1/partners?email=eq.${encodeURIComponent(email)}&select=id,email,company_name,stripe_account_id`);
+  // Look up partner row by ID if provided, otherwise by email
+  const pQuery = partnerId
+    ? `/rest/v1/partners?id=eq.${encodeURIComponent(partnerId)}&select=id,email,stripe_account_id`
+    : `/rest/v1/partners?email=eq.${encodeURIComponent(email)}&select=id,email,stripe_account_id`;
+
+  const pRes = await supaFetch(pQuery);
   const pData = await pRes.json();
   const partner = Array.isArray(pData) ? pData[0] : null;
-  if (!partner) return { statusCode: 404, headers: CORS, body: JSON.stringify({ ok: false, error: 'Partner not found. Register first.' }) };
+  if (!partner) {
+    return { statusCode: 404, headers: CORS, body: JSON.stringify({ error: 'Partner not found' }) };
+  }
 
   const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
   let stripeAccountId = partner.stripe_account_id;
 
   // Create Stripe Express account if not yet linked
   if (!stripeAccountId) {
-    const account = await stripe.accounts.create({
-      type: 'express',
-      country: 'FI',
-      email: partner.email,
-      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-      business_type: 'individual',
-      metadata: { partner_id: String(partner.id) },
-    });
+    let account;
+    try {
+      account = await stripe.accounts.create({
+        type: 'express',
+        country: 'FI',
+        email: partner.email,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        business_type: 'individual',
+        metadata: { partner_id: String(partner.id) },
+      });
+    } catch (err) {
+      return { statusCode: 502, headers: CORS, body: JSON.stringify({ error: 'Stripe account creation failed: ' + err.message }) };
+    }
+
     stripeAccountId = account.id;
-    await supaFetch(`/rest/v1/partners?id=eq.${partner.id}`, {
+    const upRes = await supaFetch(`/rest/v1/partners?id=eq.${partner.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ stripe_account_id: stripeAccountId }),
     });
+    if (!upRes.ok) {
+      return { statusCode: 500, headers: CORS, body: JSON.stringify({ error: 'Failed to save stripe_account_id' }) };
+    }
   }
 
-  const baseUrl = event.headers.origin || 'https://getjust.fi';
-  const accountLink = await stripe.accountLinks.create({
-    account: stripeAccountId,
-    refresh_url:  refresh_url  || `${baseUrl}/?stripe=refresh`,
-    return_url:   return_url   || `${baseUrl}/?stripe=success`,
-    type: 'account_onboarding',
-  });
+  // Generate onboarding link
+  let accountLink;
+  try {
+    const baseUrl = event.headers.origin || 'https://getjust.fi';
+    accountLink = await stripe.accountLinks.create({
+      account: stripeAccountId,
+      refresh_url: `${baseUrl}/?stripe=refresh`,
+      return_url:  `${baseUrl}/?stripe=success`,
+      type: 'account_onboarding',
+    });
+  } catch (err) {
+    return { statusCode: 502, headers: CORS, body: JSON.stringify({ error: 'Stripe onboarding link failed: ' + err.message }) };
+  }
 
   return {
     statusCode: 200, headers: CORS,
-    body: JSON.stringify({ ok: true, onboarding_url: accountLink.url }),
+    body: JSON.stringify({ url: accountLink.url }),
   };
 };
