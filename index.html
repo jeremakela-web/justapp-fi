@@ -344,6 +344,8 @@
     #btn-pay-cancel{flex:1;padding:12px;background:var(--off);color:var(--sub);border:1.5px solid rgba(45,102,69,0.15);border-radius:50px;font-size:0.88rem;font-weight:600;cursor:pointer;font-family:inherit}
     .co-secure{font-size:0.65rem;color:var(--sub);text-align:center;margin-top:10px}
     .btn-pay-now{display:inline-block;margin-top:10px;padding:9px 18px;background:var(--g1);color:#fff;border:none;border-radius:50px;font-size:0.83rem;font-weight:700;cursor:pointer;font-family:inherit}
+    .form-group select{width:100%;padding:10px 12px;border:1.5px solid rgba(45,102,69,0.15);border-radius:9px;font-size:0.88rem;font-family:inherit;color:var(--ink);background:var(--off);outline:none;transition:border-color 0.15s;appearance:none;cursor:pointer}
+    .form-group select:focus{border-color:#2d6a4f;background:#fff}
   </style>
 </head>
 <body>
@@ -645,6 +647,8 @@
     document.getElementById('app-hdr').style.display   = 'none';
     document.getElementById('app-main').style.display  = 'none';
     document.getElementById('app-nav').style.display   = 'none';
+    // Reset to main auth pane (in case user was on partner signup)
+    showAuthMain();
   }
 
   let ptLoaded = false;
@@ -689,15 +693,21 @@
   });
 
   /* ── AUTH FORM HELPERS ── */
+  function _hideAllAuthPanes() {
+    ['auth-main','check-email-view'].forEach(id => {
+      document.getElementById(id).style.display = 'none';
+    });
+  }
+
   function showAuthMain() {
-    document.getElementById('auth-main').style.display        = 'block';
-    document.getElementById('check-email-view').style.display = 'none';
+    _hideAllAuthPanes();
+    document.getElementById('auth-main').style.display = 'block';
   }
 
   function showCheckEmail(email) {
+    _hideAllAuthPanes();
     document.getElementById('confirm-email-display').textContent = email;
-    document.getElementById('auth-main').style.display            = 'none';
-    document.getElementById('check-email-view').style.display     = 'block';
+    document.getElementById('check-email-view').style.display    = 'block';
   }
 
   function switchTab(tab) {
