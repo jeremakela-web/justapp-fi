@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Syne:wght@700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://js.stripe.com/v3/"></script>
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     html,body{overflow-x:hidden;max-width:100%}
@@ -307,6 +308,24 @@
     .geocode-hint{font-size:0.71rem;color:var(--sub);margin-top:3px;line-height:1.4}
     .rw-section-label{font-size:0.68rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:var(--sub);margin-bottom:8px}
     .rw-osm-attr{font-size:0.62rem;color:var(--sub);margin-top:5px}
+    /* ── Checkout modal ── */
+    #checkout-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:300;display:none;align-items:center;justify-content:center;padding:16px}
+    #checkout-modal-bg.open{display:flex}
+    #checkout-modal{background:#fff;border-radius:18px;padding:28px 22px 24px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2)}
+    .co-title{font-family:"Syne",sans-serif;font-weight:800;font-size:1rem;margin-bottom:4px}
+    .co-sub{font-size:0.78rem;color:var(--sub);margin-bottom:18px}
+    .co-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:0.85rem;border-bottom:1px solid var(--g6)}
+    .co-row:last-of-type{border-bottom:none;font-weight:700;padding-top:10px;font-size:0.92rem}
+    #stripe-card-element{padding:12px;border:1.5px solid rgba(45,102,69,0.2);border-radius:9px;margin:14px 0 4px;background:var(--off);transition:border-color 0.15s}
+    #stripe-card-element.focused{border-color:var(--g1);background:#fff}
+    #checkout-err{color:#dc2626;font-size:0.78rem;min-height:18px;margin-bottom:6px}
+    .co-btns{display:flex;gap:10px;margin-top:14px}
+    #btn-pay{flex:2;padding:12px;background:var(--g1);color:#fff;border:none;border-radius:50px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;transition:background 0.2s}
+    #btn-pay:hover{background:var(--g2)}
+    #btn-pay:disabled{opacity:0.6;cursor:default}
+    #btn-pay-cancel{flex:1;padding:12px;background:var(--off);color:var(--sub);border:1.5px solid rgba(45,102,69,0.15);border-radius:50px;font-size:0.88rem;font-weight:600;cursor:pointer;font-family:inherit}
+    .co-secure{font-size:0.65rem;color:var(--sub);text-align:center;margin-top:10px}
+    .btn-pay-now{display:inline-block;margin-top:10px;padding:9px 18px;background:var(--g1);color:#fff;border:none;border-radius:50px;font-size:0.83rem;font-weight:700;cursor:pointer;font-family:inherit}
   </style>
 </head>
 <body>
@@ -503,6 +522,23 @@
       <button class="btn-cancel"  onclick="closeModal()">Peruuta</button>
       <button class="btn-confirm" id="modal-confirm" onclick="confirmBooking()">Vahvista varaus →</button>
     </div>
+  </div>
+</div>
+
+<!-- CHECKOUT MODAL -->
+<div id="checkout-modal-bg" onclick="if(event.target===this)closeCheckout()">
+  <div id="checkout-modal">
+    <div class="co-title">Maksu</div>
+    <div class="co-sub" id="co-sub">Syötä korttitiedot vahvistaaksesi varauksen</div>
+    <div id="co-rows"></div>
+    <label style="font-size:0.72rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:var(--sub);display:block;margin-top:14px">Korttitiedot</label>
+    <div id="stripe-card-element"></div>
+    <div id="checkout-err"></div>
+    <div class="co-btns">
+      <button id="btn-pay-cancel" onclick="closeCheckout()">Peruuta</button>
+      <button id="btn-pay" onclick="handlePayment()">Maksa →</button>
+    </div>
+    <div class="co-secure">🔒 Maksu salattu — Stripe Payments</div>
   </div>
 </div>
 
@@ -961,6 +997,94 @@
     }
   }
 
+  /* ── Stripe Checkout ── */
+  let _stripePk = null, _stripe = null, _stripeCard = null, _activeBookingId = null, _activeAmountCents = null;
+
+  async function _initStripe() {
+    if (_stripe) return _stripe;
+    if (!_stripePk) {
+      try {
+        const r = await fetch('/.netlify/functions/get-stripe-config');
+        const d = await r.json();
+        _stripePk = d.publishable_key || '';
+      } catch { _stripePk = ''; }
+    }
+    if (_stripePk && window.Stripe) _stripe = Stripe(_stripePk);
+    return _stripe;
+  }
+
+  async function openCheckout(bookingId, amountCents, label) {
+    _activeBookingId  = bookingId;
+    _activeAmountCents = amountCents;
+    const amountEur = (amountCents / 100).toFixed(2).replace('.', ',');
+    const fee = Math.round(amountCents * 0.12);
+    const feeEur = (fee / 100).toFixed(2).replace('.', ',');
+    document.getElementById('co-sub').textContent = label || 'Syötä korttitiedot vahvistaaksesi varauksen';
+    document.getElementById('co-rows').innerHTML = `
+      <div class="co-row"><span>Palvelumaksu</span><span>${amountEur} €</span></div>
+      <div class="co-row"><span>Palvelumaksu (alustamaksu)</span><span>${feeEur} €</span></div>
+      <div class="co-row"><span>Yhteensä</span><span>${amountEur} €</span></div>`;
+    document.getElementById('checkout-err').textContent = '';
+    document.getElementById('btn-pay').disabled = false;
+    document.getElementById('btn-pay').textContent = 'Maksa →';
+
+    const s = await _initStripe();
+    if (!s) {
+      document.getElementById('checkout-err').textContent = 'Stripe ei ole saatavilla — tarkista STRIPE_PUBLISHABLE_KEY.';
+      document.getElementById('checkout-modal-bg').classList.add('open');
+      return;
+    }
+    if (_stripeCard) { _stripeCard.destroy(); _stripeCard = null; }
+    const elements = s.elements({ locale: 'fi' });
+    _stripeCard = elements.create('card', {
+      style: { base: { fontFamily: '"Instrument Sans","Inter",sans-serif', fontSize: '15px', color: '#0a1a0e' } },
+      hidePostalCode: true,
+    });
+    _stripeCard.mount('#stripe-card-element');
+    _stripeCard.on('focus', () => document.getElementById('stripe-card-element').classList.add('focused'));
+    _stripeCard.on('blur',  () => document.getElementById('stripe-card-element').classList.remove('focused'));
+    document.getElementById('checkout-modal-bg').classList.add('open');
+  }
+
+  function closeCheckout() {
+    document.getElementById('checkout-modal-bg').classList.remove('open');
+    if (_stripeCard) { _stripeCard.destroy(); _stripeCard = null; }
+    _activeBookingId = null; _activeAmountCents = null;
+  }
+
+  async function handlePayment() {
+    const errEl = document.getElementById('checkout-err');
+    const btn   = document.getElementById('btn-pay');
+    errEl.textContent = '';
+    btn.disabled = true; btn.textContent = 'Käsitellään…';
+
+    try {
+      // 1. Create PaymentIntent server-side
+      const piRes = await fetch('/.netlify/functions/create-payment-intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ booking_id: _activeBookingId, amount_cents: _activeAmountCents }),
+      });
+      const piJson = await piRes.json();
+      if (!piJson.ok) { errEl.textContent = piJson.error || 'Maksun luonti epäonnistui.'; btn.disabled = false; btn.textContent = 'Maksa →'; return; }
+
+      // 2. Confirm payment with Stripe.js
+      const s = await _initStripe();
+      const { error, paymentIntent } = await s.confirmCardPayment(piJson.client_secret, {
+        payment_method: { card: _stripeCard },
+      });
+      if (error) { errEl.textContent = error.message; btn.disabled = false; btn.textContent = 'Maksa →'; return; }
+      if (paymentIntent.status === 'succeeded') {
+        closeCheckout();
+        bkLoaded = false;
+        alert('Maksu onnistui! Varauksesi on vahvistettu.');
+      }
+    } catch(e) {
+      errEl.textContent = 'Verkkovirhe: ' + e.message;
+      btn.disabled = false; btn.textContent = 'Maksa →';
+    }
+  }
+
   /* ── APP: Bookings tab ── */
   const STATUS_LABEL = { pending:'Odottaa', confirmed:'Vahvistettu', completed:'Valmis', cancelled:'Peruutettu' };
   const STATUS_CLS   = { pending:'s-pending', confirmed:'s-confirmed', completed:'s-completed', cancelled:'s-cancelled' };
@@ -987,6 +1111,7 @@
           </div>
           ${b.scheduled_at ? `<div class="bk-date">📅 ${fmtDt(b.scheduled_at)}</div>` : ''}
           ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
+          ${b.status === 'confirmed' && b.provider_id ? `<button class="btn-pay-now" onclick="openCheckout('${b.id}', 5000, '${b.service_type}')">Maksa verkossa</button>` : ''}
           ${b.status !== 'cancelled' ? `<button class="bk-cancel" onclick="cancelBooking('${b.id}', this)">Peruuta varaus</button>` : ''}
         </div>`).join('') + '</div>';
     } catch(e) {
