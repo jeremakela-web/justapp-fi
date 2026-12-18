@@ -41,8 +41,14 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || '{}'); }
   catch { return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'Invalid JSON' }) }; }
 
-  const { booking_id } = body;
+  const { booking_id, price_cents } = body;
   if (!booking_id) return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'booking_id required' }) };
+
+  // Tekijä asettaa sovitun hinnan hyväksyessään varauksen. Tämä on ainoa
+  // lähde, josta maksun summa myöhemmin luetaan (ks. create-payment-intent).
+  if (!Number.isInteger(price_cents) || price_cents < 50 || price_cents > 5000000) {
+    return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'price_cents must be an integer between 50 and 5000000 (0,50 € – 50 000 €)' }) };
+  }
 
   // Verify the calling user is a partner (by email)
   const pRes = await supaFetch(
@@ -64,7 +70,7 @@ exports.handler = async (event) => {
   // Confirm the booking
   const upRes = await supaFetch(
     `/rest/v1/bookings?id=eq.${booking_id}&provider_id=eq.${partner.id}`,
-    { method: 'PATCH', body: JSON.stringify({ status: 'confirmed' }) }
+    { method: 'PATCH', body: JSON.stringify({ status: 'confirmed', agreed_price_cents: price_cents }) }
   );
   const upData = await upRes.json();
 

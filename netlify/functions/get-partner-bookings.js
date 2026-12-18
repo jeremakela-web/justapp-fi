@@ -41,7 +41,7 @@ exports.handler = async (event) => {
   // Fetch bookings for this partner (all non-cancelled)
   const bRes = await supaFetch(
     `/rest/v1/bookings?provider_id=eq.${partner.id}&status=neq.cancelled` +
-    `&select=id,service_type,scheduled_at,status,notes,service_address,postal_code,requested_window_start,requested_window_end,route_marginal_cost_km` +
+    `&select=id,service_type,scheduled_at,status,notes,service_address,postal_code,requested_window_start,requested_window_end,route_marginal_cost_km,agreed_price_cents` +
     `&order=scheduled_at.asc`
   );
   const bookings = await bRes.json();

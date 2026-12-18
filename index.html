@@ -1074,12 +1074,9 @@
     _activeBookingId  = bookingId;
     _activeAmountCents = amountCents;
     const amountEur = (amountCents / 100).toFixed(2).replace('.', ',');
-    const fee = Math.round(amountCents * 0.12);
-    const feeEur = (fee / 100).toFixed(2).replace('.', ',');
     document.getElementById('co-sub').textContent = label || 'Syötä korttitiedot vahvistaaksesi varauksen';
     document.getElementById('co-rows').innerHTML = `
-      <div class="co-row"><span>Palvelumaksu</span><span>${amountEur} €</span></div>
-      <div class="co-row"><span>Palvelumaksu (alustamaksu)</span><span>${feeEur} €</span></div>
+      <div class="co-row"><span>Sovittu hinta</span><span>${amountEur} €</span></div>
       <div class="co-row"><span>Yhteensä</span><span>${amountEur} €</span></div>`;
     document.getElementById('checkout-err').textContent = '';
     document.getElementById('btn-pay').disabled = false;
@@ -1120,7 +1117,7 @@
       const piRes = await fetch('/.netlify/functions/create-payment-intent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ booking_id: _activeBookingId, amount_cents: _activeAmountCents }),
+        body: JSON.stringify({ booking_id: _activeBookingId }),
       });
       const piJson = await piRes.json();
       if (!piJson.ok) { errEl.textContent = piJson.error || 'Maksun luonti epäonnistui.'; btn.disabled = false; btn.textContent = 'Maksa →'; return; }
@@ -1168,7 +1165,8 @@
           </div>
           ${b.scheduled_at ? `<div class="bk-date">📅 ${fmtDt(b.scheduled_at)}</div>` : ''}
           ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
-          ${b.status === 'confirmed' && b.provider_id ? `<button class="btn-pay-now" onclick="openCheckout('${b.id}', 5000, '${b.service_type}')">Maksa verkossa</button>` : ''}
+          ${b.agreed_price_cents ? `<div class="bk-date">💶 Sovittu hinta: ${(b.agreed_price_cents/100).toFixed(2).replace('.', ',')} €</div>` : ''}
+          ${b.status === 'confirmed' && b.provider_id && b.agreed_price_cents ? `<button class="btn-pay-now" onclick="openCheckout('${b.id}', ${b.agreed_price_cents}, '${b.service_type}')">Maksa verkossa</button>` : ''}
           ${b.status !== 'cancelled' ? `<button class="bk-cancel" onclick="cancelBooking('${b.id}', this)">Peruuta varaus</button>` : ''}
         </div>`).join('') + '</div>';
     } catch(e) {
@@ -1184,7 +1182,7 @@
       const res = await fetch('/.netlify/functions/cancel-booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ booking_id: id }),
+        body: JSON.stringify({ booking_id: id, price_cents: priceCents }),
       });
       const json = await res.json();
       if (!json.ok) { btn.disabled = false; btn.textContent = 'Peruuta varaus'; alert('Virhe: ' + json.error); return; }
@@ -1273,7 +1271,8 @@
           ${b.service_address ? `<div class="pt-addr">📍 ${b.service_address}</div>` : ''}
           ${b.requested_window_start ? `<div class="pt-window">🕐 ${fmtDt(b.requested_window_start)} – ${fmtDt(b.requested_window_end)}</div>` : (b.scheduled_at ? `<div class="pt-window">📅 ${fmtDt(b.scheduled_at)}</div>` : '')}
           ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
-          ${showApprove ? `<button class="btn-approve" style="margin-top:8px" onclick="approveBooking('${b.id}', this)">Hyväksy varaus ✓</button>` : ''}
+          ${b.agreed_price_cents ? `<div class="pt-window">💶 Sovittu hinta: ${(b.agreed_price_cents/100).toFixed(2).replace('.', ',')} €</div>` : ''}
+          ${showApprove ? `<input type="number" id="price-${b.id}" min="0.5" step="0.01" inputmode="decimal" placeholder="Hinta asiakkaalle (€)" style="margin-top:8px;width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;font-size:1rem"><button class="btn-approve" style="margin-top:8px" onclick="approveBooking('${b.id}', this)">Hyväksy varaus ✓</button>` : ''}
         </div>`;
 
       el.innerHTML =
@@ -1288,18 +1287,26 @@
   }
 
   async function approveBooking(id, btn) {
+    const priceInput = document.getElementById('price-' + id);
+    const euros = parseFloat(String(priceInput ? priceInput.value : '').replace(',', '.'));
+    const priceCents = Math.round(euros * 100);
+    if (!Number.isFinite(euros) || priceCents < 50) {
+      alert('Anna varaukselle hinta euroina (vähintään 0,50 €) ennen hyväksymistä.');
+      return;
+    }
     btn.disabled = true; btn.textContent = 'Hyväksytään…';
     try {
       const res = await fetch('/.netlify/functions/approve-booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ booking_id: id }),
+        body: JSON.stringify({ booking_id: id, price_cents: priceCents }),
       });
       const json = await res.json();
       if (!json.ok) { btn.disabled = false; btn.textContent = 'Hyväksy varaus ✓'; alert('Virhe: ' + json.error); return; }
       const card = document.getElementById('pt-' + id);
       card.querySelector('.bk-badge').className = 'bk-badge s-confirmed';
       card.querySelector('.bk-badge').textContent = 'Vahvistettu';
+      if (priceInput) priceInput.remove();
       btn.remove();
       // Customer's booking list will show "Maksa verkossa" on next load
       bkLoaded = false;
