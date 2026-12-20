@@ -665,7 +665,7 @@
     const name  = s.user?.user_metadata?.full_name || s.user?.email || '';
     const first = name.split(' ')[0] || 'siellä';
     document.getElementById('uname').textContent = name;
-    document.getElementById('welcome-msg').innerHTML = `Hei, <strong>${first}</strong>! 👋`;
+    document.getElementById('welcome-msg').innerHTML = `Hei, <strong>${esc(first)}</strong>! 👋`;
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     document.getElementById('modal-dt').min = now.toISOString().slice(0,16);
@@ -792,6 +792,11 @@
   let bookingLat = null, bookingLng = null, bookingPostal = null;
   let selectedWindow = null, routingWindows = [];
 
+  /* ── XSS-suoja: kaikki käyttäjältä/tietokannasta tuleva arvo escapetaan ennen innerHTML:ää ── */
+  function esc(v) { return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  // Kuva-URL: vain https:// tai data:image/... (ei javascript:-osoitteita)
+  function safeImgSrc(u) { u = String(u == null ? '' : u).trim(); return /^(https:\/\/|data:image\/(png|jpe?g|gif|webp);base64,)/i.test(u) ? u : ''; }
+
   function renderBio(bio, bioEn) {
     const lang = detectLang();
     const raw = (lang === 'en' && bioEn) ? bioEn : bio;
@@ -808,15 +813,15 @@
       if (typeof parsed === 'string') parsed = JSON.parse(parsed);
       if (Array.isArray(parsed) && parsed.length) return renderPricingList(parsed, lang);
     } catch(e) {}
-    return `<p class="pv-bio">${raw}</p>`;
+    return `<p class="pv-bio">${esc(raw)}</p>`;
   }
 
   function renderPricingList(items, lang) {
     return '<ul class="pv-pricing">' + items.map(item => {
       const label = (lang === 'en' && item.en) ? item.en : (item.fi || item.name || item.id || '');
-      const unit  = item.unit  ? ` (${item.unit})`  : '';
-      const price = item.price ? ` — ${item.price}€` : '';
-      return `<li>${label}${unit}${price}</li>`;
+      const unit  = item.unit  ? ' (' + item.unit + ')'  : '';  // esc() vasta tulosteessa
+      const price = item.price ? ' — ' + item.price + '€' : '';
+      return `<li>${esc(label)}${esc(unit)}${esc(price)}</li>`;
     }).join('') + '</ul>';
   }
 
@@ -861,16 +866,16 @@
         return `
         <div class="provider-card">
           <div class="pv-top">
-            ${p.avatar_url
-              ? `<img src="${p.avatar_url}" class="pv-avatar" alt="${name}"
+            ${safeImgSrc(p.avatar_url)
+              ? `<img src="${esc(safeImgSrc(p.avatar_url))}" class="pv-avatar" alt="${esc(name)}"
                       onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
               : ''}
-            <div class="pv-avatar-fb" style="display:${p.avatar_url ? 'none' : 'flex'}">${initial}</div>
+            <div class="pv-avatar-fb" style="display:${safeImgSrc(p.avatar_url) ? 'none' : 'flex'}">${esc(initial)}</div>
             <div class="pv-info">
-              <div class="pv-name">${name}</div>
-              ${p.city ? `<div class="pv-city">📍 ${p.city}</div>` : ''}
-              <div class="pv-stars">${renderStars(p.rating)}${p.rating ? `<span class="pv-rating-num">${p.rating.toFixed(1)}</span>` : ''}</div>
-              <div class="pv-meta">${p.job_count ? p.job_count + ' suoritettua työtä' : 'Uusi tekijä'}</div>
+              <div class="pv-name">${esc(name)}</div>
+              ${p.city ? `<div class="pv-city">📍 ${esc(p.city)}</div>` : ''}
+              <div class="pv-stars">${renderStars(p.rating)}${p.rating ? `<span class="pv-rating-num">${Number(p.rating).toFixed(1)}</span>` : ''}</div>
+              <div class="pv-meta">${p.job_count ? esc(p.job_count) + ' suoritettua työtä' : 'Uusi tekijä'}</div>
             </div>
           </div>
           ${renderBio(p.bio, p.bio_en)}
@@ -878,7 +883,7 @@
         </div>`;
       }).join('');
     } catch(e) {
-      list.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${e.message}</p></div>`;
+      list.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${esc(e.message)}</p></div>`;
     }
   }
 
@@ -971,7 +976,7 @@
       routingWindows = json.windows || [];
       renderRoutingWindows(routingWindows, json.message);
     } catch(e) {
-      rwEl.innerHTML = `<div style="font-size:0.8rem;color:#c00;padding:6px 0">Virhe: ${e.message}</div>`;
+      rwEl.innerHTML = `<div style="font-size:0.8rem;color:#c00;padding:6px 0">Virhe: ${esc(e.message)}</div>`;
     } finally {
       btn.disabled = false; btn.textContent = 'Etsi parhaita aikoja →';
     }
@@ -980,21 +985,21 @@
   function renderRoutingWindows(windows, emptyMsg) {
     const el = document.getElementById('routing-windows');
     if (!windows.length) {
-      el.innerHTML = `<div style="font-size:0.8rem;color:var(--sub);padding:6px 0">${emptyMsg || 'Ei vapaita aikoja tälle päivälle — kokeile toista päivää.'}</div>`;
+      el.innerHTML = `<div style="font-size:0.8rem;color:var(--sub);padding:6px 0">${esc(emptyMsg || 'Ei vapaita aikoja tälle päivälle — kokeile toista päivää.')}</div>`;
       return;
     }
     el.innerHTML = '<div class="rw-section-label">Ehdotetut ajat — edullisin reitti ensin</div>' +
       windows.map((w, i) => {
         const ts = new Date(w.window_start), te = new Date(w.window_end);
         const fmt = d => d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
-        const cost = w.marginal_cost_km <= 1 ? 'Paras reitti' : `+${w.marginal_cost_km} km`;
+        const cost = w.marginal_cost_km <= 1 ? 'Paras reitti' : `+${Number(w.marginal_cost_km)} km`;
         return `<div class="rw-slot" id="rw-${i}" onclick="selectWindow(${i})">
           <div class="rw-head">
             <span class="rw-time">${fmt(ts)}–${fmt(te)}</span>
             <span class="rw-cost">${cost}</span>
           </div>
-          <div class="rw-provider">${w.provider_name}</div>
-          ${w.cluster_message ? `<div class="rw-cluster">⚡ ${w.cluster_message}</div>` : ''}
+          <div class="rw-provider">${esc(w.provider_name)}</div>
+          ${w.cluster_message ? `<div class="rw-cluster">⚡ ${esc(w.cluster_message)}</div>` : ''}
         </div>`;
       }).join('') +
       '<div class="rw-osm-attr">© OpenStreetMap contributors</div>';
@@ -1158,19 +1163,19 @@
         return;
       }
       el.innerHTML = '<div class="bk-list">' + data.map(b => `
-        <div class="bk-card${b.status === 'cancelled' ? ' cancelled' : ''}" id="bk-${b.id}">
+        <div class="bk-card${b.status === 'cancelled' ? ' cancelled' : ''}" id="bk-${esc(b.id)}">
           <div class="bk-head">
-            <span class="bk-svc">${b.service_type}</span>
-            <span class="bk-badge ${STATUS_CLS[b.status] || 's-pending'}">${STATUS_LABEL[b.status] || b.status}</span>
+            <span class="bk-svc">${esc(b.service_type)}</span>
+            <span class="bk-badge ${STATUS_CLS[b.status] || 's-pending'}">${esc(STATUS_LABEL[b.status] || b.status)}</span>
           </div>
           ${b.scheduled_at ? `<div class="bk-date">📅 ${fmtDt(b.scheduled_at)}</div>` : ''}
-          ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
+          ${b.notes ? `<div class="bk-notes">"${esc(b.notes)}"</div>` : ''}
           ${b.agreed_price_cents ? `<div class="bk-date">💶 Sovittu hinta: ${(b.agreed_price_cents/100).toFixed(2).replace('.', ',')} €</div>` : ''}
-          ${b.status === 'confirmed' && b.provider_id && b.agreed_price_cents ? `<button class="btn-pay-now" onclick="openCheckout('${b.id}', ${b.agreed_price_cents}, '${b.service_type}')">Maksa verkossa</button>` : ''}
-          ${b.status !== 'cancelled' ? `<button class="bk-cancel" onclick="cancelBooking('${b.id}', this)">Peruuta varaus</button>` : ''}
+          ${b.status === 'confirmed' && b.provider_id && b.agreed_price_cents ? `<button class="btn-pay-now" data-bid="${esc(b.id)}" data-label="${esc(b.service_type)}" onclick="openCheckout(this.dataset.bid, ${Number(b.agreed_price_cents)}, this.dataset.label)">Maksa verkossa</button>` : ''}
+          ${b.status !== 'cancelled' ? `<button class="bk-cancel" data-id="${esc(b.id)}" onclick="cancelBooking(this.dataset.id, this)">Peruuta varaus</button>` : ''}
         </div>`).join('') + '</div>';
     } catch(e) {
-      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${e.message}</p></div>`;
+      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${esc(e.message)}</p></div>`;
     }
   }
 
@@ -1208,19 +1213,19 @@
       const initials = ((p && p.full_name) || u.email || '?').charAt(0).toUpperCase();
       el.innerHTML = `
         <div class="pf-card">
-          <div class="pf-avatar">${initials}</div>
-          <div class="pf-name">${(p && p.full_name) || '—'}</div>
-          <div class="pf-email">${u.email || ''}</div>
+          <div class="pf-avatar">${esc(initials)}</div>
+          <div class="pf-name">${esc((p && p.full_name) || '—')}</div>
+          <div class="pf-email">${esc(u.email || '')}</div>
           <div class="pf-divider"></div>
-          <div class="pf-row"><label>Koko nimi</label><input type="text" id="pf-name" value="${(p && p.full_name) || ''}" placeholder="Koko nimi"></div>
-          <div class="pf-row"><label>Puhelinnumero</label><input type="tel" id="pf-phone" value="${(p && p.phone) || ''}" placeholder="+358 40 123 4567"></div>
-          <div class="pf-row"><label>Sähköposti</label><input type="email" value="${u.email || ''}" disabled></div>
+          <div class="pf-row"><label>Koko nimi</label><input type="text" id="pf-name" value="${esc((p && p.full_name) || '')}" placeholder="Koko nimi"></div>
+          <div class="pf-row"><label>Puhelinnumero</label><input type="tel" id="pf-phone" value="${esc((p && p.phone) || '')}" placeholder="+358 40 123 4567"></div>
+          <div class="pf-row"><label>Sähköposti</label><input type="email" value="${esc(u.email || '')}" disabled></div>
           <div class="pf-row"><label>Jäsen alkaen</label><input type="text" value="${new Date(u.created_at || Date.now()).toLocaleDateString('fi-FI')}" disabled></div>
           <button class="btn-g" style="width:100%;margin-top:4px" onclick="saveProfile()">Tallenna muutokset</button>
           <div class="save-ok" id="save-ok">Tallennettu! ✓</div>
         </div>`;
     } catch(e) {
-      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${e.message}</p></div>`;
+      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${esc(e.message)}</p></div>`;
     }
   }
 
@@ -1245,13 +1250,13 @@
         headers: { Authorization: 'Bearer ' + session.access_token },
       });
       const json = await res.json();
-      if (!res.ok) { el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">${json.error || 'Virhe'}</div></div>`; return; }
+      if (!res.ok) { el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">${esc(json.error || 'Virhe')}</div></div>`; return; }
       ptLoaded = true;
       const { partner, bookings } = json;
       const providerName = partner.company_name || partner.contact_name || '—';
 
       const stripeHtml = partner.stripe_account_id
-        ? `<div class="stripe-banner"><h3>✅ Stripe Connect kytketty</h3><p>Tili: <code>${partner.stripe_account_id}</code></p></div>`
+        ? `<div class="stripe-banner"><h3>✅ Stripe Connect kytketty</h3><p>Tili: <code>${esc(partner.stripe_account_id)}</code></p></div>`
         : `<div class="stripe-banner">
             <h3>Liity Stripe Connect -maksujärjestelmään</h3>
             <p>Yhdistä pankkitilisi vastaanottaaksesi maksuja asiakkailta suoraan.</p>
@@ -1263,26 +1268,26 @@
       const others    = bookings.filter(b => b.status !== 'pending' && b.status !== 'confirmed');
 
       const cardHtml = (b, showApprove) => `
-        <div class="pt-card" id="pt-${b.id}">
+        <div class="pt-card" id="pt-${esc(b.id)}">
           <div class="pt-card-head">
-            <span class="pt-svc">${b.service_type}</span>
-            <span class="bk-badge ${STATUS_CLS[b.status] || 's-pending'}">${STATUS_LABEL[b.status] || b.status}</span>
+            <span class="pt-svc">${esc(b.service_type)}</span>
+            <span class="bk-badge ${STATUS_CLS[b.status] || 's-pending'}">${esc(STATUS_LABEL[b.status] || b.status)}</span>
           </div>
-          ${b.service_address ? `<div class="pt-addr">📍 ${b.service_address}</div>` : ''}
+          ${b.service_address ? `<div class="pt-addr">📍 ${esc(b.service_address)}</div>` : ''}
           ${b.requested_window_start ? `<div class="pt-window">🕐 ${fmtDt(b.requested_window_start)} – ${fmtDt(b.requested_window_end)}</div>` : (b.scheduled_at ? `<div class="pt-window">📅 ${fmtDt(b.scheduled_at)}</div>` : '')}
-          ${b.notes ? `<div class="bk-notes">"${b.notes}"</div>` : ''}
+          ${b.notes ? `<div class="bk-notes">"${esc(b.notes)}"</div>` : ''}
           ${b.agreed_price_cents ? `<div class="pt-window">💶 Sovittu hinta: ${(b.agreed_price_cents/100).toFixed(2).replace('.', ',')} €</div>` : ''}
-          ${showApprove ? `<input type="number" id="price-${b.id}" min="0.5" step="0.01" inputmode="decimal" placeholder="Hinta asiakkaalle (€)" style="margin-top:8px;width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;font-size:1rem"><button class="btn-approve" style="margin-top:8px" onclick="approveBooking('${b.id}', this)">Hyväksy varaus ✓</button>` : ''}
+          ${showApprove ? `<input type="number" id="price-${esc(b.id)}" min="0.5" step="0.01" inputmode="decimal" placeholder="Hinta asiakkaalle (€)" style="margin-top:8px;width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;font-size:1rem"><button class="btn-approve" style="margin-top:8px" onclick="approveBooking('${b.id}', this)">Hyväksy varaus ✓</button>` : ''}
         </div>`;
 
       el.innerHTML =
-        `<div class="pt-strip"><div class="pt-strip-name">${providerName}</div><div class="pt-strip-sub">Tekijäpaneeli</div></div>` +
+        `<div class="pt-strip"><div class="pt-strip-name">${esc(providerName)}</div><div class="pt-strip-sub">Tekijäpaneeli</div></div>` +
         stripeHtml +
         (pending.length ? `<div class="pt-section">Odottavat hyväksyntää (${pending.length})</div>` + pending.map(b => cardHtml(b, true)).join('') : '<div class="pt-section">Ei uusia varauksia</div>') +
         (confirmed.length ? `<div class="pt-section">Vahvistetut (${confirmed.length})</div>` + confirmed.map(b => cardHtml(b, false)).join('') : '') +
         (others.length ? `<div class="pt-section">Aiemmat</div>` + others.map(b => cardHtml(b, false)).join('') : '');
     } catch(e) {
-      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${e.message}</p></div>`;
+      el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${esc(e.message)}</p></div>`;
     }
   }
 

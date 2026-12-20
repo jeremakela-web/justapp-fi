@@ -5,3 +5,16 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Turvaheaderit (kohta 6). CSP on aluksi vain RAPORTOI-tilassa (Report-Only), koska SPA käyttää
+# inline-skriptejä ja onclick-käsittelijöitä; tiukka policy rikkoisi sivun.
+# Tiukempaan policyyn (script-src ilman 'unsafe-inline') vaaditaan: kaikki inline-skriptit ja
+# onclick="..."-attribuutit siirretään erillisiin tiedostoihin ja addEventListener-kutsuihin.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "SAMEORIGIN"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy-Report-Only = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://js.stripe.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://mebuynheutnegvvofnrl.supabase.co wss://mebuynheutnegvvofnrl.supabase.co https://api.stripe.com https://r.stripe.com https://nominatim.openstreetmap.org; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'"
