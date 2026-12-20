@@ -1,15 +1,5 @@
 const SUPA_URL = 'https://mebuynheutnegvvofnrl.supabase.co';
 
-async function verifyUser(authHeader) {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7);
-  const res = await fetch(`${SUPA_URL}/auth/v1/user`, {
-    headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 async function supaFetch(path) {
   const key = process.env.SUPABASE_SERVICE_KEY;
   return fetch(`${SUPA_URL}${path}`, {
@@ -17,7 +7,7 @@ async function supaFetch(path) {
   });
 }
 
-const { corsFor } = require('../lib/security');
+const { corsFor, verifyUser, findOwnPartner } = require('../lib/security');
 const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';
 
 exports.handler = async (event) => {
@@ -25,16 +15,12 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: CORS, body: '' };
   if (event.httpMethod !== 'GET') return { statusCode: 405, headers: CORS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
-  const user = await verifyUser(event.headers.authorization);
+  const user = await verifyUser((event.headers || {}).authorization || (event.headers || {}).Authorization);
   if (!user) return { statusCode: 401, headers: CORS, body: JSON.stringify({ error: 'Unauthorized' }) };
 
-  // Find partner by email match
-  const pRes = await supaFetch(
-    `/rest/v1/partners?email=eq.${encodeURIComponent(user.email)}&select=id,company_name,contact_name,stripe_account_id,subscription_tier`
-  );
-  const pData = await pRes.json();
-  const partner = Array.isArray(pData) ? pData[0] : null;
-  if (!partner) return { statusCode: 404, headers: CORS, body: JSON.stringify({ error: 'No partner account for this email' }) };
+  // Partneri johdetaan istunnosta (partners.user_id), ei sähköpostista
+  const partner = await findOwnPartner(supaFetch, user, 'id,company_name,contact_name,stripe_account_id,subscription_tier');
+  if (!partner) return { statusCode: 404, headers: CORS, body: JSON.stringify({ error: 'No partner account for this user' }) };
 
   // Fetch bookings for this partner (all non-cancelled)
   const bRes = await supaFetch(

@@ -1,15 +1,5 @@
 const SUPA_URL = 'https://mebuynheutnegvvofnrl.supabase.co';
 
-async function verifyUser(authHeader) {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7);
-  const res = await fetch(`${SUPA_URL}/auth/v1/user`, {
-    headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 async function supaFetch(path, options = {}) {
   const key = process.env.SUPABASE_SERVICE_KEY;
   return fetch(`${SUPA_URL}${path}`, {
@@ -24,7 +14,7 @@ async function supaFetch(path, options = {}) {
   });
 }
 
-const { corsFor } = require('../lib/security');
+const { corsFor, verifyUser, findOwnPartner } = require('../lib/security');
 const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';
 
 exports.handler = async (event) => {
@@ -32,7 +22,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: CORS, body: '' };
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS, body: JSON.stringify({ ok: false, error: 'Method not allowed' }) };
 
-  const user = await verifyUser(event.headers.authorization);
+  const user = await verifyUser((event.headers || {}).authorization || (event.headers || {}).Authorization);
   if (!user) return { statusCode: 401, headers: CORS, body: JSON.stringify({ ok: false, error: 'Unauthorized' }) };
 
   let body;
@@ -48,17 +38,14 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'price_cents must be an integer between 50 and 5000000 (0,50 € – 50 000 €)' }) };
   }
 
-  // Verify the calling user is a partner (by email)
-  const pRes = await supaFetch(
-    `/rest/v1/partners?email=eq.${encodeURIComponent(user.email)}&select=id`
-  );
-  const pData = await pRes.json();
-  const partner = Array.isArray(pData) ? pData[0] : null;
+  // Partneri johdetaan kirjautuneen käyttäjän istunnosta (partners.user_id), EI sähköpostista
+  // eikä pyynnön partner_id:stä. Hyväksyä voi vain oman varauksensa (provider_id = oma id).
+  const partner = await findOwnPartner(supaFetch, user, 'id');
   if (!partner) return { statusCode: 403, headers: CORS, body: JSON.stringify({ ok: false, error: 'Not a partner account' }) };
 
   // Verify this booking belongs to this partner and is pending
   const bRes = await supaFetch(
-    `/rest/v1/bookings?id=eq.${booking_id}&provider_id=eq.${partner.id}&select=id,status`
+    `/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}&provider_id=eq.${partner.id}&select=id,status`
   );
   const bData = await bRes.json();
   const booking = Array.isArray(bData) ? bData[0] : null;
@@ -67,7 +54,7 @@ exports.handler = async (event) => {
 
   // Confirm the booking
   const upRes = await supaFetch(
-    `/rest/v1/bookings?id=eq.${booking_id}&provider_id=eq.${partner.id}`,
+    `/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}&provider_id=eq.${partner.id}`,
     { method: 'PATCH', body: JSON.stringify({ status: 'confirmed', agreed_price_cents: price_cents }) }
   );
   const upData = await upRes.json();

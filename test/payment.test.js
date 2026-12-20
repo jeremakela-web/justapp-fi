@@ -12,7 +12,7 @@ function setup() {
       { id: 'b3', user_id: 'uC', provider_id: 7, status: 'confirmed', agreed_price_cents: null },
       { id: 'b4', user_id: 'uX', provider_id: 7, status: 'confirmed', agreed_price_cents: 5000 },
     ],
-    partners: [{ id: 7, email: 'p@example.fi', stripe_account_id: 'acct_P', subscription_tier: 'pro' }],
+    partners: [{ id: 7, user_id: 'uP', email: 'p@example.fi', stripe_account_id: 'acct_P', subscription_tier: 'pro' }],
     patches: [],
   };
   const users = { 'tok-C': { id: 'uC', email: 'c@example.fi' }, 'tok-P': { id: 'uP', email: 'p@example.fi' } };
@@ -30,7 +30,7 @@ function setup() {
       return reply(200, rows);
     }
     if (u.pathname === '/rest/v1/partners') {
-      return reply(200, db.partners.filter((p) => (!q('id') || String(p.id) === q('id')) && (!q('email') || p.email === q('email'))));
+      return reply(200, db.partners.filter((p) => (!q('id') || String(p.id) === q('id')) && (!q('email') || p.email === q('email')) && (!q('user_id') || String(p.user_id) === q('user_id'))));
     }
     return reply(404, {});
   };
