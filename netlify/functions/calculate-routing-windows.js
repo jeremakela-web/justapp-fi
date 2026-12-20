@@ -7,11 +7,8 @@ function supaFetch(path) {
   });
 }
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Content-Type': 'application/json',
-};
+const { corsFor } = require('../lib/security');
+const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';
 
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
@@ -51,6 +48,7 @@ function candidateSlots(dateStr, existingBookings, durationMin) {
 }
 
 exports.handler = async (event) => {
+  const CORS = corsFor(event, CORS_ALLOW_HEADERS);
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: CORS, body: '' };
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
