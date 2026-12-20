@@ -8,7 +8,7 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_not_real_mock';
 
 const FUNCTIONS_DIR = process.env.FUNCTIONS_DIR || path.join(__dirname, '..', 'netlify', 'functions');
 
-const stripeCalls = { accountsCreate: [], accountLinksCreate: [] };
+const stripeCalls = { accountsCreate: [], accountLinksCreate: [], paymentIntentsCreate: [] };
 
 function makeStripe() {
   return function Stripe() {
@@ -25,7 +25,7 @@ function makeStripe() {
           return { url: 'https://connect.stripe.test/onboard/' + params.account };
         },
       },
-      paymentIntents: { create: async () => ({ id: 'pi_mock', client_secret: 'cs_mock' }) },
+      paymentIntents: { create: async (params, opts) => { stripeCalls.paymentIntentsCreate.push({ params, opts }); return { id: 'pi_mock', client_secret: 'cs_mock' }; } },
     };
   };
 }
