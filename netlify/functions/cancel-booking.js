@@ -28,6 +28,7 @@ async function supaFetch(path, options = {}) {
 }
 
 const { corsFor } = require('../lib/security');
+const { refundBooking, REFUND_WINDOW_HOURS } = require('../lib/payments');
 const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';
 
 exports.handler = async (event) => {
@@ -45,24 +46,53 @@ exports.handler = async (event) => {
   const { booking_id } = body;
   if (!booking_id) return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'booking_id required' }) };
 
-  // Filter by both id AND user_id — user can only cancel their own bookings
-  const res = await supaFetch(
-    `/rest/v1/bookings?id=eq.${booking_id}&user_id=eq.${user.id}`,
-    { method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) }
-  );
+  const bid = encodeURIComponent(booking_id);
+  const sel = 'id,user_id,provider_id,status,scheduled_at,payment_status,payment_intent_id,agreed_price_cents';
 
-  const data = await res.json();
+  // Haku sekä id:llä ETTÄ user_id:llä – asiakas voi perua vain omansa.
+  const gRes = await supaFetch(`/rest/v1/bookings?id=eq.${bid}&user_id=eq.${user.id}&select=${sel}`);
+  const gData = gRes.ok ? await gRes.json() : null;
+  const booking = Array.isArray(gData) ? gData[0] : null;
+  if (!booking) return { statusCode: 404, headers: CORS, body: JSON.stringify({ ok: false, error: 'Booking not found or not yours' }) };
 
-  if (!res.ok) {
-    const row = Array.isArray(data) ? data[0] : data;
-    return {
-      statusCode: 500, headers: CORS,
-      body: JSON.stringify({ ok: false, error: row?.message || 'Update failed' }),
-    };
+  // Idempotentti: toinen peruutus ei tee mitään (eikä hyvitä kahdesti).
+  if (booking.status === 'cancelled') {
+    return { statusCode: 200, headers: CORS, body: JSON.stringify({ ok: true, already_cancelled: true, booking }) };
+  }
+  if (!['pending', 'confirmed'].includes(booking.status)) {
+    return { statusCode: 409, headers: CORS, body: JSON.stringify({ ok: false, error: 'This booking can no longer be cancelled' }) };
   }
 
-  const updated = Array.isArray(data) ? data[0] : data;
-  if (!updated) return { statusCode: 404, headers: CORS, body: JSON.stringify({ ok: false, error: 'Booking not found or not yours' }) };
+  // Atominen tilasiirtymä: vain jos varaus on yhä pending/confirmed.
+  const res = await supaFetch(
+    `/rest/v1/bookings?id=eq.${bid}&user_id=eq.${user.id}&status=in.(pending,confirmed)`,
+    { method: 'PATCH', body: JSON.stringify({ status: 'cancelled', cancelled_at: new Date().toISOString() }) }
+  );
+  const data = res.ok ? await res.json() : null;
+  if (!res.ok) return { statusCode: 500, headers: CORS, body: JSON.stringify({ ok: false, error: 'Update failed' }) };
+  const updated = Array.isArray(data) ? data[0] : null;
+  if (!updated) return { statusCode: 409, headers: CORS, body: JSON.stringify({ ok: false, error: 'Booking state changed, try again' }) };
 
-  return { statusCode: 200, headers: CORS, body: JSON.stringify({ ok: true, booking: updated }) };
+  // Hyvityssääntö: maksettu varaus hyvitetään kokonaan, jos alkuun on vähintään REFUND_WINDOW_HOURS tuntia.
+  // Myöhemmin peruttua maksua ei hyvitetä. Puuttuva tai tulkitsematon aika katsotaan asiakkaalle edulliseksi.
+  const startMs = booking.scheduled_at ? Date.parse(booking.scheduled_at) : NaN;
+  const hoursLeft = Number.isFinite(startMs) ? (startMs - Date.now()) / 3600000 : Infinity;
+  let refund = { status: 'none' };
+
+  if (booking.payment_status === 'paid') {
+    if (hoursLeft >= REFUND_WINDOW_HOURS) {
+      const Stripe = require('stripe');
+      refund = await refundBooking(Stripe(process.env.STRIPE_SECRET_KEY), booking);
+    } else {
+      refund = { status: 'none', reason: 'late_cancellation' };
+    }
+  } else if (booking.payment_status === 'processing' && booking.payment_intent_id) {
+    // Maksu on kesken: yritetään perua PaymentIntent. Jos maksu ehtii silti onnistua, webhook hyvittää sen.
+    try {
+      const Stripe = require('stripe');
+      await Stripe(process.env.STRIPE_SECRET_KEY).paymentIntents.cancel(booking.payment_intent_id);
+    } catch (e) { /* best effort */ }
+  }
+
+  return { statusCode: 200, headers: CORS, body: JSON.stringify({ ok: true, booking: updated, refund }) };
 };

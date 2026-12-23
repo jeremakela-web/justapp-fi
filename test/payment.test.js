@@ -48,7 +48,7 @@ test('maksu: asiakkaan väärennetty summa ohitetaan, veloitetaan sovittu hinta 
   assert.strictEqual(pi.params.amount, 8000);
   assert.strictEqual(pi.params.currency, 'eur');
   assert.strictEqual(pi.params.application_fee_amount, 400); // pro 5 %
-  assert.strictEqual(pi.opts.idempotencyKey, 'booking-b1-8000');
+  assert.strictEqual(pi.opts.idempotencyKey, 'booking-b1-8000-first');
 });
 
 test('maksu: hyväksymätön (pending) varaus ei ole maksettavissa', async () => {

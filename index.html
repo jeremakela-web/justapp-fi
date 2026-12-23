@@ -564,6 +564,7 @@
     <label style="font-size:0.72rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:var(--sub);display:block;margin-top:14px">Korttitiedot</label>
     <div id="stripe-card-element"></div>
     <div id="checkout-err"></div>
+    <div style="font-size:0.74rem;color:var(--sub);margin-top:10px;line-height:1.4">Kortilta veloitetaan koko summa heti. Peruutus on maksuton (maksu hyvitetään), kun alkuun on vähintään 24 tuntia. Sen jälkeen maksua ei palauteta.</div>
     <div class="co-btns">
       <button id="btn-pay-cancel" onclick="closeCheckout()">Peruuta</button>
       <button id="btn-pay" onclick="handlePayment()">Maksa →</button>
@@ -1125,7 +1126,7 @@
         body: JSON.stringify({ booking_id: _activeBookingId }),
       });
       const piJson = await piRes.json();
-      if (!piJson.ok) { errEl.textContent = piJson.error || 'Maksun luonti epäonnistui.'; btn.disabled = false; btn.textContent = 'Maksa →'; return; }
+      if (!piJson.ok) { errEl.textContent = piRes.status === 409 ? 'Tämä varaus on jo maksettu tai maksu on jo käynnissä.' : (piJson.error || 'Maksun luonti epäonnistui.'); btn.disabled = false; btn.textContent = 'Maksa →'; return; }
 
       // 2. Confirm payment with Stripe.js
       const s = await _initStripe();
@@ -1136,7 +1137,7 @@
       if (paymentIntent.status === 'succeeded') {
         closeCheckout();
         bkLoaded = false;
-        alert('Maksu onnistui! Varauksesi on vahvistettu.');
+        alert('Maksu onnistui! Vahvistus näkyy varauksissasi hetken kuluttua.');
       }
     } catch(e) {
       errEl.textContent = 'Verkkovirhe: ' + e.message;
@@ -1171,8 +1172,9 @@
           ${b.scheduled_at ? `<div class="bk-date">📅 ${fmtDt(b.scheduled_at)}</div>` : ''}
           ${b.notes ? `<div class="bk-notes">"${esc(b.notes)}"</div>` : ''}
           ${b.agreed_price_cents ? `<div class="bk-date">💶 Sovittu hinta: ${(b.agreed_price_cents/100).toFixed(2).replace('.', ',')} €</div>` : ''}
-          ${b.status === 'confirmed' && b.provider_id && b.agreed_price_cents ? `<button class="btn-pay-now" data-bid="${esc(b.id)}" data-label="${esc(b.service_type)}" onclick="openCheckout(this.dataset.bid, ${Number(b.agreed_price_cents)}, this.dataset.label)">Maksa verkossa</button>` : ''}
-          ${b.status !== 'cancelled' ? `<button class="bk-cancel" data-id="${esc(b.id)}" onclick="cancelBooking(this.dataset.id, this)">Peruuta varaus</button>` : ''}
+          ${b.payment_status === 'paid' ? '<div class="bk-date">✅ Maksettu</div>' : b.payment_status === 'refunded' ? '<div class="bk-date">↩️ Maksu hyvitetty</div>' : b.payment_status === 'refund_failed' ? '<div class="bk-date">⚠️ Hyvitys käsitellään manuaalisesti</div>' : ''}
+          ${b.status === 'confirmed' && b.provider_id && b.agreed_price_cents && !['paid', 'refunded', 'refund_failed'].includes(b.payment_status) ? `<button class="btn-pay-now" data-bid="${esc(b.id)}" data-label="${esc(b.service_type)}" onclick="openCheckout(this.dataset.bid, ${Number(b.agreed_price_cents)}, this.dataset.label)">Maksa verkossa</button>` : ''}
+          ${b.status !== 'cancelled' ? `<button class="bk-cancel" data-id="${esc(b.id)}" data-paid="${b.payment_status === 'paid' ? '1' : '0'}" data-start="${esc(b.scheduled_at || '')}" onclick="cancelBooking(this.dataset.id, this)">Peruuta varaus</button>` : ''}
         </div>`).join('') + '</div>';
     } catch(e) {
       el.innerHTML = `<div class="empty"><div class="empty-ic">⚠️</div><div class="empty-t">Lataus epäonnistui</div><p class="empty-s">${esc(e.message)}</p></div>`;
@@ -1180,17 +1182,26 @@
   }
 
   async function cancelBooking(id, btn) {
-    if (!confirm('Haluatko varmasti peruuttaa tämän varauksen?')) return;
+    const paid = btn.dataset.paid === '1';
+    const startMs = btn.dataset.start ? Date.parse(btn.dataset.start) : NaN;
+    const early = !Number.isFinite(startMs) || (startMs - Date.now()) >= 24 * 3600 * 1000;
+    let confirmMsg = 'Haluatko varmasti peruuttaa tämän varauksen?';
+    if (paid) confirmMsg += early ? '\n\nMaksu hyvitetään kokonaan.' : '\n\nAlkuun on alle 24 tuntia, joten maksua ei palauteta.';
+    if (!confirm(confirmMsg)) return;
     btn.disabled = true;
     btn.textContent = 'Peruutetaan…';
     try {
       const res = await fetch('/.netlify/functions/cancel-booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ booking_id: id, price_cents: priceCents }),
+        body: JSON.stringify({ booking_id: id }),
       });
       const json = await res.json();
       if (!json.ok) { btn.disabled = false; btn.textContent = 'Peruuta varaus'; alert('Virhe: ' + json.error); return; }
+      const rf = json.refund || {};
+      if (rf.status === 'refunded') alert('Varaus peruttu. Maksu hyvitetään kortillesi (näkyy yleensä 5–10 arkipäivässä).');
+      else if (rf.status === 'failed') alert('Varaus peruttu, mutta hyvityksen tekeminen epäonnistui. Otamme yhteyttä sinuun.');
+      else if (rf.reason === 'late_cancellation') alert('Varaus peruttu. Alkuun oli alle 24 tuntia, joten maksua ei palauteta.');
       const card = document.getElementById('bk-' + id);
       card.classList.add('cancelled');
       card.querySelector('.bk-svc').style.textDecoration = 'line-through';

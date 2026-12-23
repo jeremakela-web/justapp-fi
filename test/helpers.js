@@ -8,7 +8,10 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_not_real_mock';
 
 const FUNCTIONS_DIR = process.env.FUNCTIONS_DIR || path.join(__dirname, '..', 'netlify', 'functions');
 
-const stripeCalls = { accountsCreate: [], accountLinksCreate: [], paymentIntentsCreate: [] };
+const stripeCalls = { accountsCreate: [], accountLinksCreate: [], paymentIntentsCreate: [], paymentIntentsRetrieve: [], paymentIntentsCancel: [], refundsCreate: [] };
+// Säädettävä Stripe-käytös testeissä.
+const stripeBehavior = { createFails: false, refundFails: false, existingPi: null };
+let _piSeq = 0;
 
 function makeStripe() {
   return function Stripe() {
@@ -25,7 +28,23 @@ function makeStripe() {
           return { url: 'https://connect.stripe.test/onboard/' + params.account };
         },
       },
-      paymentIntents: { create: async (params, opts) => { stripeCalls.paymentIntentsCreate.push({ params, opts }); return { id: 'pi_mock', client_secret: 'cs_mock' }; } },
+      paymentIntents: {
+        create: async (params, opts) => {
+          stripeCalls.paymentIntentsCreate.push({ params, opts });
+          if (stripeBehavior.createFails) throw new Error('stripe down');
+          const id = 'pi_mock_' + (++_piSeq);
+          return { id, client_secret: 'cs_' + id };
+        },
+        retrieve: async (id) => { stripeCalls.paymentIntentsRetrieve.push(id); return stripeBehavior.existingPi || { id, status: 'requires_payment_method', amount: 8000, client_secret: 'cs_existing_' + id }; },
+        cancel: async (id) => { stripeCalls.paymentIntentsCancel.push(id); return { id, status: 'canceled' }; },
+      },
+      refunds: {
+        create: async (params, opts) => {
+          stripeCalls.refundsCreate.push({ params, opts });
+          if (stripeBehavior.refundFails) throw new Error('refund declined');
+          return { id: 're_mock_' + params.payment_intent };
+        },
+      },
     };
   };
 }
@@ -92,4 +111,4 @@ function call(name, { method = 'POST', headers = {}, body, query } = {}) {
   return load(name).handler({ httpMethod: method, headers, body: body === undefined ? undefined : JSON.stringify(body), queryStringParameters: query });
 }
 
-module.exports = { call, load, installFetch, freshDb, stripeCalls, FUNCTIONS_DIR };
+module.exports = { call, load, installFetch, freshDb, stripeCalls, stripeBehavior, FUNCTIONS_DIR };

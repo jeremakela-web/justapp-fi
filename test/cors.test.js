@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { call, installFetch, freshDb, FUNCTIONS_DIR } = require('./helpers');
 
-const FUNCS = fs.readdirSync(FUNCTIONS_DIR).filter((f) => f.endsWith('.js'));
+// stripe-webhook on Stripen palvelin–palvelin-kutsu (ei selainta, ei CORS:ia); sen suojaus on allekirjoitus (webhook.test.js).
+const FUNCS = fs.readdirSync(FUNCTIONS_DIR).filter((f) => f.endsWith('.js') && f !== 'stripe-webhook.js');
 
 test('kaikki funktiot: vieras origin ei saa Access-Control-Allow-Origin-otsikkoa', async () => {
   installFetch(freshDb());

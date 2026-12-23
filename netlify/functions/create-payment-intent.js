@@ -57,7 +57,7 @@ exports.handler = async (event) => {
 
   // Fetch booking with provider info
   const bRes = await supaFetch(
-    `/rest/v1/bookings?id=eq.${booking_id}&user_id=eq.${user.id}&select=id,provider_id,status,agreed_price_cents`
+    `/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}&user_id=eq.${user.id}&select=id,provider_id,status,agreed_price_cents,payment_status,payment_intent_id`
   );
   const bData = await bRes.json();
   const booking = Array.isArray(bData) ? bData[0] : null;
@@ -66,6 +66,9 @@ exports.handler = async (event) => {
 
   if (booking.status !== 'confirmed') {
     return { statusCode: 400, headers: CORS, body: JSON.stringify({ ok: false, error: 'Booking must be confirmed by the provider before payment' }) };
+  }
+  if (['paid', 'refunded', 'refund_failed'].includes(booking.payment_status)) {
+    return { statusCode: 409, headers: CORS, body: JSON.stringify({ ok: false, error: 'Booking is already paid' }) };
   }
   const amount_cents = booking.agreed_price_cents;
   if (!Number.isInteger(amount_cents) || amount_cents < 50) {
@@ -91,23 +94,82 @@ exports.handler = async (event) => {
   const application_fee_amount = Math.round(amount_cents * rate);
 
   const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
-  const paymentIntent = await stripe.paymentIntents.create({
-    amount: amount_cents,
-    currency,
-    application_fee_amount,
-    transfer_data: { destination: partner.stripe_account_id },
-    metadata: {
-      booking_id: String(booking_id),
-      user_id: user.id,
-      provider_id: String(booking.provider_id),
-      commission_tier: tier,
-      commission_rate: String(rate),
-    },
-  }, {
-    // Sama varaus + sama summa palauttaa saman PaymentIntentin, joten
-    // tuplaklikkaus tai uudelleenyritys ei luo toista veloitusta.
-    idempotencyKey: `booking-${booking.id}-${amount_cents}`,
-  });
+  const bid = encodeURIComponent(booking.id);
+
+  // Atominen varaus: vain YKSI pyyntö voi siirtää varauksen tilasta unpaid/failed tilaan processing.
+  // Ehdollinen päivitys tapahtuu tietokannassa, joten kaksi samanaikaista maksupyyntöä ei voi molemmat läpäistä.
+  const claimRes = await supaFetch(
+    `/rest/v1/bookings?id=eq.${bid}&user_id=eq.${user.id}&status=eq.confirmed` +
+      `&agreed_price_cents=eq.${amount_cents}&payment_status=in.(unpaid,failed)`,
+    { method: 'PATCH', body: JSON.stringify({ payment_status: 'processing' }) }
+  );
+  const claimData = claimRes.ok ? await claimRes.json() : null;
+  const claimed = Array.isArray(claimData) && claimData.length > 0;
+
+  if (!claimed) {
+    // Joku muu (tai edellinen yritys) on jo varannut maksun. Jos keskeneräinen PaymentIntent on olemassa
+    // ja odottaa korttia, jatketaan sillä (esim. asiakas sulki ikkunan ja avasi sen uudelleen).
+    const reRes = await supaFetch(`/rest/v1/bookings?id=eq.${bid}&user_id=eq.${user.id}&select=payment_status,payment_intent_id`);
+    const reData = await reRes.json();
+    const cur = Array.isArray(reData) ? reData[0] : null;
+    if (cur && cur.payment_status === 'processing' && cur.payment_intent_id) {
+      try {
+        const existing = await stripe.paymentIntents.retrieve(cur.payment_intent_id);
+        if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(existing.status) &&
+            existing.amount === amount_cents) {
+          return {
+            statusCode: 200, headers: CORS,
+            body: JSON.stringify({ ok: true, resumed: true, client_secret: existing.client_secret,
+              payment_intent_id: existing.id, amount_cents }),
+          };
+        }
+      } catch (e) { console.error('retrieve PI failed', e && e.message); }
+    }
+    const done = cur && ['paid', 'refunded', 'refund_failed'].includes(cur.payment_status);
+    return { statusCode: 409, headers: CORS,
+      body: JSON.stringify({ ok: false, error: done ? 'Booking is already paid' : 'Payment is already in progress' }) };
+  }
+
+  const release = () => supaFetch(
+    `/rest/v1/bookings?id=eq.${bid}&payment_status=eq.processing`,
+    { method: 'PATCH', body: JSON.stringify({ payment_status: 'unpaid' }) }
+  ).catch(() => {});
+
+  let paymentIntent;
+  try {
+    paymentIntent = await stripe.paymentIntents.create({
+      amount: amount_cents,
+      currency,
+      application_fee_amount,
+      transfer_data: { destination: partner.stripe_account_id },
+      metadata: {
+        booking_id: String(booking.id),
+        user_id: user.id,
+        provider_id: String(booking.provider_id),
+        commission_tier: tier,
+        commission_rate: String(rate),
+      },
+    }, {
+      // Sama varaus + sama summa + sama edellinen PI palauttaa saman PaymentIntentin, joten
+      // uudelleenyritys ei luo toista veloitusta. Edellisen PI:n id mukana, jotta peruttu/epäonnistunut PI
+      // ei jää loputtomiin palautumaan samalla avaimella.
+      idempotencyKey: `booking-${booking.id}-${amount_cents}-${booking.payment_intent_id || 'first'}`,
+    });
+  } catch (e) {
+    console.error('PI create failed', e && e.message);
+    await release();
+    return { statusCode: 502, headers: CORS, body: JSON.stringify({ ok: false, error: 'Payment could not be started' }) };
+  }
+
+  // PI:n id talteen: webhook yhdistää maksun varaukseen tämän perusteella.
+  const saveRes = await supaFetch(`/rest/v1/bookings?id=eq.${bid}&payment_status=eq.processing`,
+    { method: 'PATCH', body: JSON.stringify({ payment_intent_id: paymentIntent.id }) });
+  const saved = saveRes.ok ? await saveRes.json() : null;
+  if (!Array.isArray(saved) || saved.length === 0) {
+    try { await stripe.paymentIntents.cancel(paymentIntent.id); } catch (e) { /* best effort */ }
+    await release();
+    return { statusCode: 500, headers: CORS, body: JSON.stringify({ ok: false, error: 'Payment could not be started' }) };
+  }
 
   return {
     statusCode: 200, headers: CORS,
